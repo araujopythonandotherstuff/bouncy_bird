@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Bouncy Bird</title>
+    <script src="code.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #4ec0ca;
+        font-family: 'Courier New', Courier, monospace;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: manipulation;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        image-rendering: pixelated;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="jogo"></canvas>
+
+    <script>
+      const canvas = document.getElementById('jogo');
+      const ctx = canvas.getContext('2d');
+
+      function obterRecordeSeguro() {
+        if (typeof pegarRecorde === 'function') {
+          return pegarRecorde();
+        }
+        return Number(localStorage.getItem('recorde_bouncy_bird') || 0);
+      }
+
+      function guardarRecordeSeguro(pts) {
+        if (typeof salvarRecorde === 'function') {
+          return salvarRecorde(pts);
+        }
+        const atual = Number(localStorage.getItem('recorde_bouncy_bird') || 0);
+        if (pts > atual) {
+          localStorage.setItem('recorde_bouncy_bird', pts.toString());
+          return pts;
+        }
+        return atual;
+      }
+
+      function ehRetrato() {
+        return canvas.height > canvas.width;
+      }
+
+      function obterEscala() {
+        const minDim = Math.min(canvas.width, canvas.height);
+        return Math.max(0.75, Math.min(1.25, minDim / 520));
+      }
+
+      let estado = 'INICIO';
+      let passaro = null;
+
+      function redimensionar() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        if (passaro && estado === 'INICIO') {
+          passaro.x = ehRetrato() ? canvas.width * 0.26 : Math.max(140, canvas.width * 0.22);
+          passaro.y = canvas.height * 0.42;
+        }
+      }
+      window.addEventListener('resize', redimensionar);
+      redimensionar();
+
+      let audioCtx = null;
+      let noiseBuffer = null;
+
+      function initAudio() {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          const bufferSize = audioCtx.sampleRate * 0.25;
+          noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+          const data = noiseBuffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+      }
+
+      function somPulo() {
+        initAudio();
+        const now = audioCtx.currentTime;
+
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = noiseBuffer;
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.Q.setValueAtTime(1.8, now);
+        filter.frequency.setValueAtTime(380, now);
+        filter.frequency.exponentialRampToValueAtTime(1350, now + 0.08);
+        filter.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+
+        const gain = audioCtx.createGain();
+        gain.gain.setValueAtTime(0.01, now);
+        gain.gain.linearRampToValueAtTime(0.32, now + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.005, now + 0.14);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        noise.start(now);
+        noise.stop(now + 0.14);
+      }
+
+      function somPonto() {
+        initAudio();
+        const now = audioCtx.currentTime;
+
+        const osc1 = audioCtx.createOscillator();
+        const gain1 = audioCtx.createGain();
+        osc1.type = 'square';
+        osc1.frequency.setValueAtTime(987.77, now);
+        gain1.gain.setValueAtTime(0.11, now);
+        gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.07);
+        osc1.connect(gain1);
+        gain1.connect(audioCtx.destination);
+        osc1.start(now);
+        osc1.stop(now + 0.07);
+
+        const osc2 = audioCtx.createOscillator();
+        const gain2 = audioCtx.createGain();
+        osc2.type = 'square';
+        osc2.frequency.setValueAtTime(1318.51, now + 0.07);
+        gain2.gain.setValueAtTime(0.11, now + 0.07);
+        gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.26);
+        osc2.connect(gain2);
+        gain2.connect(audioCtx.destination);
+        osc2.start(now + 0.07);
+        osc2.stop(now + 0.26);
+      }
+
+      function somBater() {
+        initAudio();
+        const now = audioCtx.currentTime;
+
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = noiseBuffer;
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(320, now);
+        const gainNoise = audioCtx.createGain();
+        gainNoise.gain.setValueAtTime(0.45, now);
+        gainNoise.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+        noise.connect(filter);
+        filter.connect(gainNoise);
+        gainNoise.connect(audioCtx.destination);
+        noise.start(now);
+        noise.stop(now + 0.12);
+
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(280, now + 0.1);
+        osc.frequency.exponentialRampToValueAtTime(65, now + 0.36);
+        gain.gain.setValueAtTime(0.15, now + 0.1);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.36);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + 0.1);
+        osc.stop(now + 0.36);
+      }
+
+      const svgBaseTopo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 17 12" shape-rendering="crispEdges"><rect x="6" y="0" width="6" height="1" fill="#543847"/><rect x="4" y="1" width="2" height="1" fill="#543847"/><rect x="6" y="1" width="4" height="1" fill="#f8d820"/><rect x="10" y="1" width="2" height="1" fill="#fff"/><rect x="12" y="1" width="1" height="1" fill="#543847"/><rect x="3" y="2" width="1" height="1" fill="#543847"/><rect x="4" y="2" width="5" height="1" fill="#f8d820"/><rect x="9" y="2" width="1" height="1" fill="#543847"/><rect x="10" y="2" width="3" height="1" fill="#fff"/><rect x="13" y="2" width="1" height="1" fill="#543847"/><rect x="2" y="3" width="1" height="1" fill="#543847"/><rect x="3" y="3" width="6" height="1" fill="#f8d820"/><rect x="9" y="3" width="1" height="1" fill="#543847"/><rect x="10" y="3" width="2" height="1" fill="#fff"/><rect x="12" y="3" width="1" height="1" fill="#543847"/><rect x="13" y="3" width="1" height="1" fill="#fff"/><rect x="14" y="3" width="1" height="1" fill="#543847"/>';
+      const svgBaseBaixo = '<rect x="7" y="7" width="3" height="1" fill="#e09010"/><rect x="10" y="7" width="1" height="1" fill="#543847"/><rect x="11" y="7" width="5" height="1" fill="#f85828"/><rect x="16" y="7" width="1" height="1" fill="#543847"/><rect x="6" y="8" width="4" height="1" fill="#e09010"/><rect x="10" y="8" width="6" height="1" fill="#543847"/><rect x="3" y="9" width="1" height="1" fill="#543847"/><rect x="4" y="9" width="6" height="1" fill="#e09010"/><rect x="10" y="9" width="1" height="1" fill="#543847"/><rect x="11" y="9" width="4" height="1" fill="#f85828"/><rect x="15" y="9" width="1" height="1" fill="#543847"/><rect x="4" y="10" width="2" height="1" fill="#543847"/><rect x="6" y="10" width="4" height="1" fill="#e09010"/><rect x="10" y="10" width="5" height="1" fill="#543847"/><rect x="6" y="11" width="4" height="1" fill="#543847"/></svg>';
+
+      const asaMeio = '<rect x="1" y="4" width="4" height="1" fill="#543847"/><rect x="5" y="4" width="4" height="1" fill="#f8d820"/><rect x="9" y="4" width="1" height="1" fill="#543847"/><rect x="10" y="4" width="2" height="1" fill="#fff"/><rect x="12" y="4" width="1" height="1" fill="#543847"/><rect x="13" y="4" width="1" height="1" fill="#fff"/><rect x="14" y="4" width="1" height="1" fill="#543847"/><rect x="0" y="5" width="1" height="1" fill="#543847"/><rect x="1" y="5" width="4" height="1" fill="#fff8b8"/><rect x="5" y="5" width="1" height="1" fill="#543847"/><rect x="6" y="5" width="4" height="1" fill="#f8d820"/><rect x="10" y="5" width="4" height="1" fill="#fff"/><rect x="14" y="5" width="1" height="1" fill="#543847"/><rect x="0" y="6" width="1" height="1" fill="#543847"/><rect x="1" y="6" width="5" height="1" fill="#fff8b8"/><rect x="6" y="6" width="1" height="1" fill="#543847"/><rect x="7" y="6" width="3" height="1" fill="#f8d820"/><rect x="10" y="6" width="6" height="1" fill="#543847"/><rect x="1" y="7" width="1" height="1" fill="#543847"/><rect x="2" y="7" width="4" height="1" fill="#f8d820"/><rect x="6" y="7" width="1" height="1" fill="#543847"/><rect x="2" y="8" width="4" height="1" fill="#543847"/>';
+      const asaCima = '<rect x="1" y="3" width="3" height="1" fill="#543847"/><rect x="1" y="4" width="1" height="1" fill="#543847"/><rect x="2" y="4" width="3" height="1" fill="#fff8b8"/><rect x="5" y="4" width="4" height="1" fill="#f8d820"/><rect x="9" y="4" width="1" height="1" fill="#543847"/><rect x="10" y="4" width="2" height="1" fill="#fff"/><rect x="12" y="4" width="1" height="1" fill="#543847"/><rect x="13" y="4" width="1" height="1" fill="#fff"/><rect x="14" y="4" width="1" height="1" fill="#543847"/><rect x="1" y="5" width="1" height="1" fill="#543847"/><rect x="2" y="5" width="4" height="1" fill="#fff8b8"/><rect x="6" y="5" width="4" height="1" fill="#f8d820"/><rect x="10" y="5" width="4" height="1" fill="#fff"/><rect x="14" y="5" width="1" height="1" fill="#543847"/><rect x="1" y="6" width="5" height="1" fill="#543847"/><rect x="6" y="6" width="4" height="1" fill="#f8d820"/><rect x="10" y="6" width="6" height="1" fill="#543847"/><rect x="2" y="7" width="5" height="1" fill="#f8d820"/><rect x="2" y="8" width="4" height="1" fill="#543847"/>';
+      const asaBaixo = '<rect x="2" y="4" width="7" height="1" fill="#f8d820"/><rect x="9" y="4" width="1" height="1" fill="#543847"/><rect x="10" y="4" width="2" height="1" fill="#fff"/><rect x="12" y="4" width="1" height="1" fill="#543847"/><rect x="13" y="4" width="1" height="1" fill="#fff"/><rect x="14" y="4" width="1" height="1" fill="#543847"/><rect x="1" y="5" width="4" height="1" fill="#543847"/><rect x="5" y="5" width="5" height="1" fill="#f8d820"/><rect x="10" y="5" width="4" height="1" fill="#fff"/><rect x="14" y="5" width="1" height="1" fill="#543847"/><rect x="0" y="6" width="1" height="1" fill="#543847"/><rect x="1" y="6" width="4" height="1" fill="#fff8b8"/><rect x="5" y="6" width="1" height="1" fill="#543847"/><rect x="6" y="6" width="4" height="1" fill="#f8d820"/><rect x="10" y="6" width="6" height="1" fill="#543847"/><rect x="1" y="7" width="1" height="1" fill="#543847"/><rect x="2" y="7" width="4" height="1" fill="#fff8b8"/><rect x="6" y="7" width="1" height="1" fill="#543847"/><rect x="2" y="8" width="4" height="1" fill="#543847"/>';
+
+      const birdFrames = [asaMeio, asaCima, asaMeio, asaBaixo].map(asa => {
+        const img = new Image();
+        img.src = "data:image/svg+xml;base64," + btoa(svgBaseTopo + asa + svgBaseBaixo);
+        return img;
+      });
+
+      const estrelas = Array.from({ length: 45 }, (_, i) => ({
+        rx: ((i * 73) % 100) / 100,
+        ry: ((i * 41) % 65) / 100,
+        tam: (i % 3 === 0) ? 3 : 2
+      }));
+
+      let recorde = obterRecordeSeguro();
+      let pontos = 0;
+      let chaoOffset = 0;
+      let nuvemOffset = 0;
+      let flashTela = 0;
+      let ehNoite = false;
+
+      const alturaChao = 95;
+      const larguraCano = 78;
+      const aberturaCano = 165;
+      const velocidade = 4.2;
+
+      passaro = {
+        x: ehRetrato() ? canvas.width * 0.26 : Math.max(140, canvas.width * 0.22),
+        y: canvas.height * 0.42,
+        w: 51,
+        h: 36,
+        vel: 0,
+        gravidade: 0.45,
+        pulo: -8.2
+      };
+
+      let canos = [];
+
+      function acao() {
+        if (estado === 'INICIO') {
+          estado = 'JOGANDO';
+          passaro.vel = passaro.pulo;
+          somPulo();
+        } else if (estado === 'JOGANDO') {
+          passaro.vel = passaro.pulo;
+          somPulo();
+        } else if (estado === 'FIM') {
+          reiniciar();
+        }
+      }
+
+      window.addEventListener('keydown', e => {
+        if (e.code === 'Space' || e.code === 'ArrowUp') { e.preventDefault(); acao(); }
+      });
+      canvas.addEventListener('mousedown', acao);
+      canvas.addEventListener('touchstart', e => { e.preventDefault(); acao(); }, { passive: false });
+
+      function reiniciar() {
+        passaro.x = ehRetrato() ? canvas.width * 0.26 : Math.max(140, canvas.width * 0.22);
+        passaro.y = canvas.height * 0.42;
+        passaro.vel = 0;
+        canos = [];
+        pontos = 0;
+        ehNoite = !ehNoite;
+        estado = 'INICIO';
+      }
+
+      function desenharCenario() {
+        const yChao = canvas.height - alturaChao;
+
+        ctx.fillStyle = ehNoite ? '#0f2836' : '#4ec0ca';
+        ctx.fillRect(0, 0, canvas.width, yChao);
+
+        if (ehNoite) {
+          ctx.fillStyle = '#fff9d6';
+          for (let i = 0; i < estrelas.length; i++) {
+            const s = estrelas[i];
+            ctx.fillRect(s.rx * canvas.width, s.ry * yChao, s.tam, s.tam);
+          }
+        }
+
+        ctx.fillStyle = ehNoite ? '#244759' : '#e8fcd9';
+        for (let x = -nuvemOffset; x < canvas.width + 300; x += 260) {
+          ctx.beginPath();
+          ctx.arc(x + 40, yChao - 125, 35, 0, Math.PI * 2);
+          ctx.arc(x + 75, yChao - 135, 45, 0, Math.PI * 2);
+          ctx.arc(x + 115, yChao - 125, 35, 0, Math.PI * 2);
+          ctx.fillRect(x + 10, yChao - 125, 130, 50);
+          ctx.fill();
+        }
+
+        const corPredio = ehNoite ? '#193b4d' : '#a3e2c7';
+        const corJanela = ehNoite ? '#689ab0' : '#cbeee0';
+
+        ctx.fillStyle = corPredio;
+        for (let x = -(nuvemOffset * 1.5) % 240; x < canvas.width + 240; x += 240) {
+          ctx.fillRect(x + 10, yChao - 95, 45, 95);
+          ctx.fillRect(x + 65, yChao - 125, 55, 125);
+          ctx.fillRect(x + 130, yChao - 80, 40, 80);
+          ctx.fillRect(x + 180, yChao - 110, 50, 110);
+
+          ctx.fillStyle = corJanela;
+          ctx.fillRect(x + 75, yChao - 110, 10, 14);
+          ctx.fillRect(x + 95, yChao - 110, 10, 14);
+          ctx.fillRect(x + 75, yChao - 85, 10, 14);
+          ctx.fillRect(x + 95, yChao - 85, 10, 14);
+          ctx.fillRect(x + 190, yChao - 95, 10, 14);
+          ctx.fillRect(x + 210, yChao - 95, 10, 14);
+          ctx.fillStyle = corPredio;
+        }
+
+        ctx.fillStyle = ehNoite ? '#397538' : '#83e04c';
+        for (let x = -chaoOffset % 180; x < canvas.width + 180; x += 180) {
+          ctx.beginPath();
+          ctx.arc(x + 30, yChao - 10, 28, 0, Math.PI * 2);
+          ctx.arc(x + 70, yChao - 18, 36, 0, Math.PI * 2);
+          ctx.arc(x + 115, yChao - 10, 28, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function desenharUnicoCano(x, y, w, h, bocaEmBaixo) {
+        const corPrincipal = ehNoite ? '#4e8a22' : '#73bf2e';
+        const corBrilho = ehNoite ? '#6ca838' : '#9ce659';
+        const corSombra = ehNoite ? '#356116' : '#558c22';
+
+        ctx.fillStyle = corPrincipal;
+        ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = corBrilho;
+        ctx.fillRect(x + 6, y, 10, h);
+        ctx.fillRect(x + 20, y, 4, h);
+        ctx.fillStyle = corSombra;
+        ctx.fillRect(x + w - 16, y, 16, h);
+        ctx.strokeStyle = '#38242f';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x, y, w, h);
+
+        const bocaH = 32;
+        const bocaY = bocaEmBaixo ? y + h - bocaH : y;
+        const bocaX = x - 5;
+        const bocaW = w + 10;
+
+        ctx.fillStyle = corPrincipal;
+        ctx.fillRect(bocaX, bocaY, bocaW, bocaH);
+        ctx.fillStyle = corBrilho;
+        ctx.fillRect(bocaX + 6, bocaY, 10, bocaH);
+        ctx.fillStyle = corSombra;
+        ctx.fillRect(bocaX + bocaW - 16, bocaY, 16, bocaH);
+        ctx.strokeRect(bocaX, bocaY, bocaW, bocaH);
+      }
+
+      function desenharCanos() {
+        const yChao = canvas.height - alturaChao;
+        for (let i = 0; i < canos.length; i++) {
+          let c = canos[i];
+          desenharUnicoCano(c.x, 0, larguraCano, c.topo, true);
+          let baseY = c.topo + aberturaCano;
+          desenharUnicoCano(c.x, baseY, larguraCano, yChao - baseY, false);
+        }
+      }
+
+      function desenharChao() {
+        const yChao = canvas.height - alturaChao;
+
+        ctx.fillStyle = ehNoite ? '#9e9762' : '#ded895';
+        ctx.fillRect(0, yChao, canvas.width, alturaChao);
+
+        ctx.fillStyle = ehNoite ? '#8a8350' : '#d0c874';
+        ctx.fillRect(0, yChao + 22, canvas.width, 8);
+
+        ctx.fillStyle = ehNoite ? '#4e8a22' : '#73bf2e';
+        ctx.fillRect(0, yChao, canvas.width, 22);
+
+        ctx.fillStyle = ehNoite ? '#6ca838' : '#9ce659';
+        for (let x = -chaoOffset % 36; x < canvas.width + 36; x += 36) {
+          ctx.beginPath();
+          ctx.moveTo(x, yChao + 20);
+          ctx.lineTo(x + 14, yChao + 2);
+          ctx.lineTo(x + 26, yChao + 2);
+          ctx.lineTo(x + 12, yChao + 20);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        ctx.fillStyle = '#38242f';
+        ctx.fillRect(0, yChao, canvas.width, 3);
+        ctx.fillRect(0, yChao + 20, canvas.width, 3);
+      }
+
+      function desenharPassaro() {
+        ctx.save();
+        ctx.translate(passaro.x + passaro.w / 2, passaro.y + passaro.h / 2);
+        let angulo = Math.min(Math.PI / 3, Math.max(-Math.PI / 6, passaro.vel * 0.055));
+        ctx.rotate(angulo);
+        ctx.imageSmoothingEnabled = false;
+
+        if (ehNoite) {
+          ctx.filter = 'brightness(82%)';
+        }
+
+        let frameIndex = 0;
+        if (estado === 'INICIO') {
+          frameIndex = Math.floor(Date.now() / 140) % 4;
+        } else if (estado === 'JOGANDO') {
+          frameIndex = passaro.vel < 2.5 ? Math.floor(Date.now() / 90) % 4 : 0;
+        }
+
+        ctx.drawImage(birdFrames[frameIndex], -passaro.w / 2, -passaro.h / 2, passaro.w, passaro.h);
+        ctx.restore();
+      }
+
+      function textoArcade(texto, x, y, tamanho, cor = '#ffffff', semBorda = false) {
+        ctx.save();
+        ctx.font = `900 ${tamanho}px 'Courier New', monospace`;
+        ctx.textAlign = 'center';
+        ctx.lineJoin = 'round';
+        ctx.miterLimit = 2;
+
+        if (!semBorda) {
+          ctx.lineWidth = Math.max(3, tamanho / 7);
+          ctx.strokeStyle = '#543847';
+          ctx.strokeText(texto, x, y);
+        }
+        ctx.fillStyle = cor;
+        ctx.fillText(texto, x, y);
+        ctx.restore();
+      }
+
+      function morrer() {
+        if (estado !== 'FIM') {
+          somBater();
+          flashTela = 0.65;
+        }
+        estado = 'FIM';
+        if (pontos > recorde) {
+          recorde = guardarRecordeSeguro(pontos);
+        }
+      }
+
+      function atualizar() {
+        const yChao = canvas.height - alturaChao;
+
+        if (flashTela > 0) {
+          flashTela = Math.max(0, flashTela - 0.08);
+        }
+
+        if (estado !== 'FIM') {
+          chaoOffset = (chaoOffset + velocidade) % 360;
+          nuvemOffset = (nuvemOffset + velocidade * 0.25) % 2600;
+        }
+
+        if (estado === 'JOGANDO') {
+          passaro.vel += passaro.gravidade;
+          passaro.y += passaro.vel;
+
+          const espacoCanos = ehRetrato() ? Math.max(250, canvas.width * 0.62) : 340;
+          if (canos.length === 0 || canos[canos.length - 1].x < canvas.width - espacoCanos) {
+            let minTopo = 70;
+            let maxTopo = yChao - aberturaCano - 70;
+            let topo = Math.floor(Math.random() * (maxTopo - minTopo + 1)) + minTopo;
+            canos.push({ x: canvas.width + 20, topo: topo, passou: false });
+          }
+
+          for (let i = canos.length - 1; i >= 0; i--) {
+            let c = canos[i];
+            c.x -= velocidade;
+
+            if (!c.passou && c.x + larguraCano < passaro.x) {
+              c.passou = true;
+              pontos++;
+              somPonto();
+              if (pontos % 10 === 0) {
+                ehNoite = !ehNoite;
+              }
+            }
+
+            const margem = 5;
+            if (passaro.x + passaro.w - margem > c.x && passaro.x + margem < c.x + larguraCano) {
+              if (passaro.y + margem < c.topo || passaro.y + passaro.h - margem > c.topo + aberturaCano) {
+                morrer();
+              }
+            }
+
+            if (c.x + larguraCano < -50) canos.splice(i, 1);
+          }
+
+          if (passaro.y + passaro.h >= yChao || passaro.y <= 0) {
+            if (passaro.y + passaro.h >= yChao) passaro.y = yChao - passaro.h;
+            morrer();
+          }
+        } else if (estado === 'INICIO') {
+          passaro.y = canvas.height * 0.42 + Math.sin(Date.now() / 180) * 9;
+        }
+      }
+
+      function loop() {
+        const escala = obterEscala();
+        const retrato = ehRetrato();
+
+        desenharCenario();
+        desenharCanos();
+        desenharChao();
+        desenharPassaro();
+
+        textoArcade(pontos.toString(), canvas.width / 2, Math.round(85 * escala), Math.round(64 * escala));
+
+        if (estado === 'INICIO') {
+          const tamTitulo = retrato ? Math.min(48, Math.floor(canvas.width * 0.115)) : 48;
+          const tamSub = retrato ? Math.min(24, Math.floor(canvas.width * 0.055)) : 24;
+          textoArcade('BOUNCY BIRD', canvas.width / 2, canvas.height * 0.28, tamTitulo, '#f8d820');
+          textoArcade('TAP OR CLICK TO START', canvas.width / 2, canvas.height * 0.62, tamSub);
+        } else if (estado === 'FIM') {
+          const boxW = Math.min(340, canvas.width - 36);
+          const boxH = Math.round(195 * Math.min(1, escala * 1.1));
+          const bx = (canvas.width - boxW) / 2;
+          const by = (canvas.height - boxH) / 2;
+
+          ctx.fillStyle = '#ded895';
+          ctx.fillRect(bx, by, boxW, boxH);
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = '#543847';
+          ctx.strokeRect(bx, by, boxW, boxH);
+
+          const tamOver = retrato ? Math.min(44, Math.floor(canvas.width * 0.11)) : 44;
+          const tamInfo = Math.max(18, Math.round(24 * Math.min(1, escala * 1.1)));
+          const tamRestart = Math.max(15, Math.round(18 * Math.min(1, escala * 1.1)));
+
+          textoArcade('GAME OVER', canvas.width / 2, by - 18, tamOver, '#f85828');
+          textoArcade(`POINTS: ${pontos}`, canvas.width / 2, by + boxH * 0.29, tamInfo);
+          textoArcade(`HIGH SCORE: ${recorde}`, canvas.width / 2, by + boxH * 0.53, tamInfo, '#ffd700');
+          textoArcade('Tap or click to restart', canvas.width / 2, by + boxH * 0.82, tamRestart, '#543847', true);
+        }
+
+        if (flashTela > 0) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${flashTela})`;
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        atualizar();
+        requestAnimationFrame(loop);
+      }
+
+      loop();
+    </script>
+  </body>
+</html>

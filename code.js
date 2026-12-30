@@ -16,7 +16,7 @@ function salvarRecorde(pontos) {
   let inicioPressionamento = 0;
   let ultimoPuloControle = 0;
   
-  const atrasoInicial = 350;      // Tempo segurando até começar a repetir (em ms)
+  const atrasoInicial = 300;      // Tempo segurando até começar a repetir (em ms)
   const intervaloRepeticao = 45;  // Velocidade da repetição depois que ativa
 
   function loopControle() {
